@@ -18,14 +18,24 @@ class _TodoListPageState extends State<TodoListPage> {
 
   static const List<String> _priorityOptions = ['Tinggi', 'Sedang', 'Rendah'];
   static const List<String> _filterOptions = ['Semua', 'Belum', 'Selesai'];
-  static const List<String> _sortOptions = ['Terbaru', 'Prioritas', 'Judul A-Z'];
-  static const List<String> _quickCategories = [
+  static const List<String> _sortOptions = [
+    'Terbaru',
+    'Prioritas',
+    'Judul A-Z',
+  ];
+  static const List<String> _categoryOptions = [
     'Rapat',
     'Inventori',
     'Administrasi',
     'Pengadaan',
     'Distribusi',
     'Keuangan',
+    'Lainnya',
+  ];
+  static const String _allCategoriesLabel = 'Semua kategori';
+  static const List<String> _categoryFilterOptions = [
+    _allCategoriesLabel,
+    ..._categoryOptions,
   ];
 
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
@@ -35,6 +45,7 @@ class _TodoListPageState extends State<TodoListPage> {
   late TextEditingController _dueDateController;
   late TextEditingController _notesController;
   late TextEditingController _userNameController;
+  late TextEditingController _searchController;
 
   /// State utama: daftar tugas yang dimuat dari database lokal SQLite.
   List<TodoItem> _todoList = [];
@@ -43,6 +54,8 @@ class _TodoListPageState extends State<TodoListPage> {
   /// State sederhana yang disimpan dan dimuat menggunakan SharedPreferences.
   String _userName = PreferencesService.defaultUserName;
   String _selectedFilter = PreferencesService.defaultFilter;
+  String _selectedCategoryFilter = _allCategoriesLabel;
+  String _searchQuery = '';
   String _sortBy = PreferencesService.defaultSortBy;
   bool _isCompactView = PreferencesService.defaultCompactView;
 
@@ -54,6 +67,7 @@ class _TodoListPageState extends State<TodoListPage> {
     _dueDateController = TextEditingController();
     _notesController = TextEditingController();
     _userNameController = TextEditingController();
+    _searchController = TextEditingController();
     _loadInitialData();
   }
 
@@ -64,6 +78,7 @@ class _TodoListPageState extends State<TodoListPage> {
     _dueDateController.dispose();
     _notesController.dispose();
     _userNameController.dispose();
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -87,7 +102,6 @@ class _TodoListPageState extends State<TodoListPage> {
       _isLoading = false;
     });
   }
-
 
   // TAMBAH DATA (CREATE ke SQLite + update List via setState)
   Future<void> _simpanTugasBaru(String selectedPriority) async {
@@ -116,9 +130,11 @@ class _TodoListPageState extends State<TodoListPage> {
     );
   }
 
-
   // UPDATE DATA (UPDATE ke SQLite + update List via setState)
-  Future<void> _perbaruiTugas(TodoItem existing, String selectedPriority) async {
+  Future<void> _perbaruiTugas(
+    TodoItem existing,
+    String selectedPriority,
+  ) async {
     if (!_formKey.currentState!.validate()) return;
 
     final updatedTodo = existing.copyWith(
@@ -169,7 +185,6 @@ class _TodoListPageState extends State<TodoListPage> {
     );
   }
 
-
   //  HAPUS DATA (DELETE dari SQLite + hapus dari List via setState)
   Future<void> _hapusTugas(TodoItem item) async {
     final removedIndex = _todoList.indexWhere((t) => t.id == item.id);
@@ -208,7 +223,6 @@ class _TodoListPageState extends State<TodoListPage> {
       ),
     );
   }
-
 
   // SHARED PREFERENCES HANDLERS
   Future<void> _ubahFilter(String filter) async {
@@ -260,12 +274,15 @@ class _TodoListPageState extends State<TodoListPage> {
                     ),
                     const SizedBox(height: 16),
                     TextField(
+                      key: const ValueKey('profile-name-field'),
                       controller: _userNameController,
                       decoration: const InputDecoration(
                         labelText: 'Nama Pengurus / Pengguna',
                         hintText: 'Misal: Budi Santoso',
-                        prefixIcon:
-                            Icon(Icons.person_outline, color: _primaryRed),
+                        prefixIcon: Icon(
+                          Icons.person_outline,
+                          color: _primaryRed,
+                        ),
                         border: OutlineInputBorder(),
                       ),
                     ),
@@ -298,7 +315,9 @@ class _TodoListPageState extends State<TodoListPage> {
                       title: const Text(
                         'Mode Tampilan Ringkas',
                         style: TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.w600),
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                       subtitle: const Text(
                         'Sembunyikan catatan pada kartu daftar tugas',
@@ -315,8 +334,10 @@ class _TodoListPageState extends State<TodoListPage> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(dialogContext).pop(),
-                  child:
-                      const Text('Batal', style: TextStyle(color: Colors.grey)),
+                  child: const Text(
+                    'Batal',
+                    style: TextStyle(color: Colors.grey),
+                  ),
                 ),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
@@ -369,8 +390,8 @@ class _TodoListPageState extends State<TodoListPage> {
     _dueDateController.text = existingItem?.dueDate ?? _formatToday();
     _notesController.text = existingItem?.notes ?? '';
 
-    String selectedPriority = existingItem != null &&
-            _priorityOptions.contains(existingItem.priority)
+    String selectedPriority =
+        existingItem != null && _priorityOptions.contains(existingItem.priority)
         ? existingItem.priority
         : 'Sedang';
 
@@ -438,44 +459,39 @@ class _TodoListPageState extends State<TodoListPage> {
                       ),
                       const SizedBox(height: 12),
 
-                      // Atribut 2: Kategori Tugas + pilihan cepat
-                      TextFormField(
-                        controller: _categoryController,
-                        textInputAction: TextInputAction.next,
+                      // Atribut 2: Kategori Tugas
+                      DropdownButtonFormField<String>(
+                        key: const ValueKey('task-category-field'),
+                        initialValue:
+                            _categoryOptions.contains(_categoryController.text)
+                            ? _categoryController.text
+                            : null,
                         decoration: const InputDecoration(
                           labelText: 'Kategori *',
-                          hintText: 'Misal: Rapat, Inventori, Administrasi',
+                          hintText: 'Pilih kategori',
                           prefixIcon: Icon(
                             Icons.category_outlined,
                             color: _primaryRed,
                           ),
                           border: OutlineInputBorder(),
                         ),
+                        items: _categoryOptions.map((category) {
+                          return DropdownMenuItem<String>(
+                            value: category,
+                            child: Text(category),
+                          );
+                        }).toList(),
+                        onChanged: (value) {
+                          setDialogState(() {
+                            _categoryController.text = value ?? '';
+                          });
+                        },
                         validator: (value) {
-                          if (value == null || value.trim().isEmpty) {
+                          if (value == null || value.isEmpty) {
                             return 'Kategori tidak boleh kosong';
                           }
                           return null;
                         },
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: _quickCategories.map((cat) {
-                          return ActionChip(
-                            label:
-                                Text(cat, style: const TextStyle(fontSize: 11)),
-                            visualDensity: VisualDensity.compact,
-                            backgroundColor: Colors.red.shade50,
-                            side: BorderSide(color: Colors.red.shade200),
-                            onPressed: () {
-                              setDialogState(() {
-                                _categoryController.text = cat;
-                              });
-                            },
-                          );
-                        }).toList(),
                       ),
                       const SizedBox(height: 12),
 
@@ -484,8 +500,10 @@ class _TodoListPageState extends State<TodoListPage> {
                         initialValue: selectedPriority,
                         decoration: const InputDecoration(
                           labelText: 'Prioritas *',
-                          prefixIcon:
-                              Icon(Icons.flag_outlined, color: _primaryRed),
+                          prefixIcon: Icon(
+                            Icons.flag_outlined,
+                            color: _primaryRed,
+                          ),
                           border: OutlineInputBorder(),
                         ),
                         items: _priorityOptions.map((priority) {
@@ -530,7 +548,7 @@ class _TodoListPageState extends State<TodoListPage> {
                                 context: dialogContext,
                                 initialDate:
                                     _parseDate(_dueDateController.text) ??
-                                        DateTime.now(),
+                                    DateTime.now(),
                                 firstDate: DateTime(2024),
                                 lastDate: DateTime(2030),
                               );
@@ -559,8 +577,10 @@ class _TodoListPageState extends State<TodoListPage> {
                         decoration: const InputDecoration(
                           labelText: 'Catatan (Opsional)',
                           hintText: 'Tambahkan detail atau arahan singkat...',
-                          prefixIcon:
-                              Icon(Icons.notes_outlined, color: _primaryRed),
+                          prefixIcon: Icon(
+                            Icons.notes_outlined,
+                            color: _primaryRed,
+                          ),
                           border: OutlineInputBorder(),
                         ),
                       ),
@@ -568,13 +588,17 @@ class _TodoListPageState extends State<TodoListPage> {
                   ),
                 ),
               ),
-              actionsPadding:
-                  const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              actionsPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 12,
+              ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(dialogContext).pop(),
-                  child:
-                      const Text('Batal', style: TextStyle(color: Colors.grey)),
+                  child: const Text(
+                    'Batal',
+                    style: TextStyle(color: Colors.grey),
+                  ),
                 ),
                 ElevatedButton.icon(
                   style: ElevatedButton.styleFrom(
@@ -602,12 +626,20 @@ class _TodoListPageState extends State<TodoListPage> {
     );
   }
 
- 
   // HELPER FILTER, SORTING, WARNA, TANGGAL, DAN SNACKBAR
   List<TodoItem> get _filteredAndSortedTodos {
     final filtered = _todoList.where((item) {
-      if (_selectedFilter == 'Belum') return !item.isDone;
-      if (_selectedFilter == 'Selesai') return item.isDone;
+      if (_selectedFilter == 'Belum' && item.isDone) return false;
+      if (_selectedFilter == 'Selesai' && !item.isDone) return false;
+      if (_selectedCategoryFilter != _allCategoriesLabel &&
+          item.category != _selectedCategoryFilter) {
+        return false;
+      }
+      if (_searchQuery.isNotEmpty &&
+          !item.title.toLowerCase().contains(_searchQuery) &&
+          !item.notes.toLowerCase().contains(_searchQuery)) {
+        return false;
+      }
       return true;
     }).toList();
 
@@ -658,6 +690,21 @@ class _TodoListPageState extends State<TodoListPage> {
   }
 
   String _formatToday() => _formatDate(DateTime.now());
+
+  String? _deadlineLabel(TodoItem item) {
+    if (item.isDone) return null;
+
+    final dueDate = _parseDate(item.dueDate);
+    if (dueDate == null) return null;
+
+    final today = DateTime.now();
+    final dueDay = DateTime(dueDate.year, dueDate.month, dueDate.day);
+    final todayDay = DateTime(today.year, today.month, today.day);
+
+    if (dueDay.isBefore(todayDay)) return 'Terlambat';
+    if (dueDay == todayDay) return 'Hari ini';
+    return null;
+  }
 
   String _formatDate(DateTime dt) {
     final y = dt.year.toString().padLeft(4, '0');
@@ -867,11 +914,39 @@ class _TodoListPageState extends State<TodoListPage> {
                     value: _progressRatio,
                     minHeight: 6,
                     backgroundColor: Colors.red.shade100,
-                    valueColor:
-                        AlwaysStoppedAnimation<Color>(Colors.green.shade600),
+                    valueColor: AlwaysStoppedAnimation<Color>(
+                      Colors.green.shade600,
+                    ),
                   ),
                 ),
               ],
+            ),
+          ),
+
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+            child: TextField(
+              key: const ValueKey('task-search-field'),
+              controller: _searchController,
+              decoration: InputDecoration(
+                hintText: 'Cari judul atau catatan',
+                prefixIcon: const Icon(Icons.search, color: _primaryRed),
+                suffixIcon: _searchController.text.isEmpty
+                    ? null
+                    : IconButton(
+                        tooltip: 'Hapus pencarian',
+                        icon: const Icon(Icons.clear),
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() => _searchQuery = '');
+                        },
+                      ),
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+              onChanged: (value) {
+                setState(() => _searchQuery = value.trim().toLowerCase());
+              },
             ),
           ),
 
@@ -896,8 +971,9 @@ class _TodoListPageState extends State<TodoListPage> {
                                 fontWeight: isSelected
                                     ? FontWeight.bold
                                     : FontWeight.w500,
-                                color:
-                                    isSelected ? Colors.white : Colors.black87,
+                                color: isSelected
+                                    ? Colors.white
+                                    : Colors.black87,
                               ),
                             ),
                             selected: isSelected,
@@ -942,8 +1018,10 @@ class _TodoListPageState extends State<TodoListPage> {
                       )
                       .toList(),
                   child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.white,
                       borderRadius: BorderRadius.circular(8),
@@ -968,6 +1046,30 @@ class _TodoListPageState extends State<TodoListPage> {
               ],
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+            child: DropdownButtonFormField<String>(
+              key: const ValueKey('category-filter'),
+              initialValue: _selectedCategoryFilter,
+              decoration: const InputDecoration(
+                labelText: 'Filter kategori',
+                prefixIcon: Icon(Icons.category_outlined, color: _primaryRed),
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              items: _categoryFilterOptions.map((category) {
+                return DropdownMenuItem<String>(
+                  value: category,
+                  child: Text(category),
+                );
+              }).toList(),
+              onChanged: (value) {
+                if (value != null) {
+                  setState(() => _selectedCategoryFilter = value);
+                }
+              },
+            ),
+          ),
 
           const SizedBox(height: 4),
           const Divider(height: 1),
@@ -977,15 +1079,15 @@ class _TodoListPageState extends State<TodoListPage> {
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator())
                 : visibleTodos.isEmpty
-                    ? _buildEmptyState()
-                    : ListView.builder(
-                        padding: const EdgeInsets.only(top: 8, bottom: 92),
-                        itemCount: visibleTodos.length,
-                        itemBuilder: (BuildContext context, int index) {
-                          final item = visibleTodos[index];
-                          return _buildTodoCard(item);
-                        },
-                      ),
+                ? _buildEmptyState()
+                : ListView.builder(
+                    padding: const EdgeInsets.only(top: 8, bottom: 92),
+                    itemCount: visibleTodos.length,
+                    itemBuilder: (BuildContext context, int index) {
+                      final item = visibleTodos[index];
+                      return _buildTodoCard(item);
+                    },
+                  ),
           ),
         ],
       ),
@@ -1005,6 +1107,19 @@ class _TodoListPageState extends State<TodoListPage> {
 
   Widget _buildEmptyState() {
     final isListTrulyEmpty = _todoList.isEmpty;
+    final emptyTitle = isListTrulyEmpty
+        ? 'Belum Ada Tugas'
+        : _searchQuery.isNotEmpty
+        ? 'Tidak ditemukan tugas'
+        : _selectedCategoryFilter != _allCategoriesLabel
+        ? 'Tidak ada tugas kategori "$_selectedCategoryFilter"'
+        : 'Tidak Ada Tugas pada Filter "$_selectedFilter"';
+    final emptyMessage = isListTrulyEmpty
+        ? 'Daftar tugas masih kosong.\nTekan tombol "+ Tambah Tugas" untuk menambahkan tugas baru.'
+        : _searchQuery.isNotEmpty
+        ? 'Coba kata kunci lain atau hapus pencarian.'
+        : 'Ubah filter di atas atau tambah tugas baru.';
+
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32.0),
@@ -1020,9 +1135,7 @@ class _TodoListPageState extends State<TodoListPage> {
             ),
             const SizedBox(height: 16),
             Text(
-              isListTrulyEmpty
-                  ? 'Belum Ada Tugas'
-                  : 'Tidak Ada Tugas pada Filter "$_selectedFilter"',
+              emptyTitle,
               textAlign: TextAlign.center,
               style: const TextStyle(
                 fontSize: 17,
@@ -1032,9 +1145,7 @@ class _TodoListPageState extends State<TodoListPage> {
             ),
             const SizedBox(height: 8),
             Text(
-              isListTrulyEmpty
-                  ? 'Daftar tugas masih kosong.\nTekan tombol "+ Tambah Tugas" untuk menambahkan tugas baru.'
-                  : 'Ubah filter di atas ke "Semua" atau tambah tugas baru.',
+              emptyMessage,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 13,
@@ -1051,6 +1162,7 @@ class _TodoListPageState extends State<TodoListPage> {
   /// Membangun satu kartu item tugas menggunakan Card, Row, Checkbox, Text, dan IconButton.
   Widget _buildTodoCard(TodoItem item) {
     final priorityColor = _getPriorityColor(item.priority);
+    final deadlineLabel = _deadlineLabel(item);
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
@@ -1144,6 +1256,23 @@ class _TodoListPageState extends State<TodoListPage> {
                               color: Colors.grey.shade700,
                               bgColor: Colors.grey.shade100,
                               borderColor: Colors.grey.shade300,
+                            ),
+
+                          if (deadlineLabel != null)
+                            _buildItemBadge(
+                              icon: deadlineLabel == 'Terlambat'
+                                  ? Icons.warning_amber_rounded
+                                  : Icons.today,
+                              text: deadlineLabel,
+                              color: deadlineLabel == 'Terlambat'
+                                  ? Colors.red.shade800
+                                  : Colors.orange.shade900,
+                              bgColor: deadlineLabel == 'Terlambat'
+                                  ? Colors.red.shade50
+                                  : Colors.orange.shade50,
+                              borderColor: deadlineLabel == 'Terlambat'
+                                  ? Colors.red.shade200
+                                  : Colors.orange.shade200,
                             ),
 
                           // Badge Status Selesai
